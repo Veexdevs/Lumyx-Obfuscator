@@ -259,7 +259,7 @@ export function emitPolymorphicVm(cfg: EmitVmConfig): EmitVmConfig extends never
 
   const masterSeed = (rng.nextU32() | 1) >>> 0;
   const weylStep = (rng.nextU32() | 1) >>> 0;
-  const seedMask = ((masterSeed - hookCanary) >>> 0) ^ sigHash;
+  const seedMask = (((masterSeed - hookCanary) >>> 0) ^ sigHash) >>> 0;
 
   const cipherBytes = new Uint8Array(plainWithMac.length);
   let kState = masterSeed >>> 0;
