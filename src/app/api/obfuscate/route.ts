@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
             : options.fileName || "script.lua",
         obfuscatedCode: result.code,
         preset: result.preset,
-        patternStyle: result.patternStyle,
+        patternStyle: "vm-base85",
         executorOnly: Boolean(rawOpts.executorOnly),
         scriptKey,
         expiresIn: rawOpts.expiresIn,
@@ -56,8 +56,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       code: result.code,
       preset: result.preset,
-      patternStyle: result.patternStyle,
-      identifierStyle: result.identifierStyle,
       metrics: result.metrics,
       raw: rawInfo,
     });

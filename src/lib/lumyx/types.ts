@@ -1,44 +1,40 @@
-export type LumyxPreset = "lumyx-quantum" | "lumyx-swift" | "lumyx-phantom";
-
-export type LumyxPatternStyle = "slash-wave" | "slash-pulse" | "chevron-prism";
-
-export type LumyxIdentifierStyle = "zigzag" | "barcode" | "binary";
+export type LumyxProfile =
+  | "balanced"
+  | "max"
+  | "light"
+  | "lumyx-quantum"
+  | "lumyx-swift"
+  | "lumyx-phantom";
 
 export interface LumyxOptions {
-  preset?: LumyxPreset;
-  patternStyle?: LumyxPatternStyle;
-  identifierStyle?: LumyxIdentifierStyle;
+  preset?: LumyxProfile;
   fileName?: string;
   watermark?: string;
+  /** Encrypt all string & number constants with ephemeral rolling keys (default: true) */
   encryptStrings?: boolean;
-  hideGlobals?: boolean;
-  renameVariables?: boolean;
-  compressPayload?: boolean;
-  antiTamper?: boolean;
+  /** Verify C-closure integrity on core runtime functions & poison key if hooked (default: true) */
   antiHook?: boolean;
-  opaquePredicates?: boolean;
-  sculptColumns?: number;
+  /** Bind decryption keys to header tag, bytecode MAC, and single-line anti-beautifier check (default: true) */
+  antiTamper?: boolean;
+  /** Inject polymorphic decoy VM opcodes & mutated operand permutations (default: true in max/balanced) */
+  polymorphicDecoys?: boolean;
+  /** Deterministic PRNG seed for reproducible builds/testing */
   seed?: number;
 }
 
 export interface LumyxMetrics {
   originalBytes: number;
-  sanitizedBytes: number;
-  compressedBytes: number;
+  bytecodeBytes: number;
   obfuscatedBytes: number;
-  compressionSavedPct: number;
-  encryptedStringsCount: number;
-  renamedLocalsCount: number;
-  hiddenGlobalsCount: number;
-  bpeRulesCount: number;
-  vmStatesCount: number;
+  instructionsCount: number;
+  constantsCount: number;
+  prototypesCount: number;
+  opcodesCount: number;
   elapsedMs: number;
 }
 
 export interface LumyxResult {
   code: string;
-  preset: LumyxPreset;
-  patternStyle: LumyxPatternStyle;
-  identifierStyle: LumyxIdentifierStyle;
+  preset: "light" | "balanced" | "max";
   metrics: LumyxMetrics;
 }

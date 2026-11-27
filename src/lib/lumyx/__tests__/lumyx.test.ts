@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LuaFactory } from "wasmoon";
-import { bpeCompress, bpeDecompress, obfuscateLuau } from "../index";
+import { obfuscateLuau } from "../index";
 
 async function runInWasmoon(code: string, args: unknown[] = []): Promise<unknown> {
   const factory = new LuaFactory();
@@ -18,194 +18,283 @@ async function runInWasmoon(code: string, args: unknown[] = []): Promise<unknown
 async function loadRealLuau() {
   try {
     const modPath = "/tmp/luau-runner/node_modules/@luau-rs/luau/dist/direct-api.js";
-    const luau = await import(/* @vite-ignore */ modPath);
-    return luau;
+    return await import(/* @vite-ignore */ modPath);
   } catch {
     return null;
   }
 }
 
-describe("Lumyx Luau Obfuscator Engine", () => {
-  it("losslessly compresses and decompresses UTF-8 and binary buffers via BPE", () => {
-    const sample =
-      'local Players = game:GetService("Players"); for i = 1, 10 do print("Lumyx", i) end; '.repeat(
-        8
-      );
-    const raw = new TextEncoder().encode(sample);
-    const compressed = bpeCompress(raw, true);
-    expect(compressed.packed.length).toBeLessThan(raw.length);
-    expect(compressed.rulesCount).toBeGreaterThan(0);
+describe("Lumyx v3.0 Custom Bytecode Virtualizer", () => {
+  it("keeps print() ultra-lightweight (<4KB), single-line, and free of loadstring/plaintext", async () => {
+    const src = `print("Olá Mundo Lumyx!")`;
+    const obf = obfuscateLuau(src, { preset: "balanced", seed: 101 });
 
-    const restored = bpeDecompress(compressed.packed);
-    expect(new TextDecoder().decode(restored)).toBe(sample);
+    // Compact size: ~3.5KB instead of a 15KB+ wall of characters
+    expect(obf.metrics.obfuscatedBytes).toBeLessThan(4200);
+    expect(obf.code.split("\n").length).toBe(1);
+
+    // Zero loadstring/load calls and zero plaintext leakage
+    expect(obf.code).not.toContain("loadstring");
+    expect(/\bload\s*\(/.test(obf.code)).toBe(false);
+    expect(obf.code).not.toContain("Olá Mundo");
+    expect(obf.code).not.toContain("print");
+
+    const luauMod = await loadRealLuau();
+    expect(luauMod).not.toBeNull();
+
+    const vm = await luauMod!.Lua.create();
+    // Explicitly verify neither loadstring nor load exists in the VM!
+    expect(vm.execute("return loadstring == nil and load == nil")[0]).toBe(true);
+
+    const printed: string[] = [];
+    vm.globals.set(
+      "print",
+      vm.createFunction((...a: unknown[]) => printed.push(a.join(" ")))
+    );
+
+    // Warmup & time execution
+    vm.execute(obf.code);
+    const t0 = performance.now();
+    vm.execute(obf.code);
+    const elapsed = performance.now() - t0;
+
+    expect(printed).toEqual(["Olá Mundo Lumyx!", "Olá Mundo Lumyx!"]);
+    expect(elapsed).toBeLessThan(15);
   });
 
-  it("produces signature /\\/\\/\\ RLL weaves with zero plaintext leakage and executes in Lua 5.4", async () => {
+  it("executes closures, mutable upvalues across 3 levels, per-iteration loop captures, and recursion", async () => {
     const script = `
-      -- Secret hub logic
-      local secretWebhook = "https://example.com/webhook -- not a comment!"
-      local base = 100
-      local function compute(a, b)
-        local base = base + a -- outer 'base' referenced on RHS!
-        return base * b, secretWebhook
+      local counter = 10
+      local function makeAdder(delta)
+        return function(mult)
+          counter = counter + delta * mult
+          return counter
+        end
       end
-      local n, url = compute(25, 4)
-      return n .. "|" .. url
+
+      local add3 = makeAdder(3)
+      local r1 = add3(2) -- 16
+      local r2 = add3(5) -- 31
+
+      -- Recursive local function
+      local function fib(n)
+        if n <= 1 then return n end
+        return fib(n - 1) + fib(n - 2)
+      end
+
+      -- Per-iteration upvalue capture in numeric for loop
+      local getters = {}
+      for i = 1, 4 do
+        getters[i] = function() return i * 10 end
+      end
+
+      return table.concat({
+        tostring(r1),
+        tostring(r2),
+        tostring(counter),
+        tostring(fib(7)),
+        tostring(getters[1]()),
+        tostring(getters[4]()),
+      }, "|")
     `;
 
-    const obf = obfuscateLuau(script, {
-      preset: "lumyx-quantum",
-      patternStyle: "slash-wave",
-      identifierStyle: "zigzag",
-      seed: 12345,
-    });
+    const obf = obfuscateLuau(script, { preset: "max", seed: 202 });
+    const outLua54 = await runInWasmoon(obf.code);
+    expect(outLua54).toBe("16|31|31|13|10|40");
 
-    // Visual signature checks
-    expect(obf.code).toContain("/\\/\\/");
-    expect(obf.code).not.toContain("secretWebhook");
-    expect(obf.code).not.toContain("https://example.com");
-    expect(obf.code).not.toContain("not a comment");
-
-    // Inspect the main [=[ ... ]=] chamber to ensure pure '/' and '\' lines with RLL <= 2
-    const match = obf.code.match(/\[=\[\n([\s\S]*?)\n\]=\]/);
-    expect(match).not.toBeNull();
-    const wovenBody = match![1].replace(/\s+/g, "");
-    expect(/^[\/\\]+$/.test(wovenBody)).toBe(true);
-    expect(wovenBody.includes("///")).toBe(false);
-    expect(wovenBody.includes("\\\\\\")).toBe(false);
-
-    const out = await runInWasmoon(obf.code);
-    expect(out).toBe("500|https://example.com/webhook -- not a comment!");
+    const luauMod = await loadRealLuau();
+    const vm = await luauMod!.Lua.create();
+    expect(vm.execute(obf.code)[0]).toBe("16|31|31|13|10|40");
   });
 
-  it("supports all presets (quantum, swift, phantom), pattern styles, and identifier styles", async () => {
+  it("handles multi-returns, varargs, method calls, floats, repeat-until scoping, and coroutines", async () => {
     const script = `
-      local tbl = {
-        Title = "Lumyx Hub",
-        Multiplier = 3,
-        Callback = function(self, x)
-          local a, b = 10, 20
-          a, b = b, a
-          return (a + x) * self.Multiplier .. ":" .. self.Title
-        end
-      }
-      function tbl:Run(v)
-        return self:Callback(v)
+      local function multi()
+        return "A", "B", "C"
       end
-      local counter = 0
+
+      -- Parentheses truncate multi-return to 1 value
+      local onlyOne, secondNil = (multi())
+      local x, y, z = multi()
+      local tbl = { "start", multi() }
+
+      local obj = {
+        base = 2.5,
+        calls = 0,
+      }
+      function obj:calc(a, b, c)
+        self.calls = self.calls + 1
+        return self.base * a .. ":" .. b .. ":" .. c
+      end
+
+      local function getObj()
+        obj.calls = obj.calls + 10
+        return obj
+      end
+
+      -- Method call + open multi-return args; getObj() must evaluate ONCE!
+      local mRes = getObj():calc(5, multi())
+
+      -- Repeat-until accessing local declared inside repeat body
+      local n = 0
       repeat
         local step = 2
-        counter = counter + step
-      until counter >= 6
-      return tbl:Run(counter)
-    `;
+        n = n + step
+        local stopNow = (n >= 6)
+      until stopNow
 
-    const combos = [
-      { preset: "lumyx-quantum", patternStyle: "slash-wave", identifierStyle: "zigzag" },
-      { preset: "lumyx-swift", patternStyle: "slash-pulse", identifierStyle: "barcode" },
-      { preset: "lumyx-phantom", patternStyle: "chevron-prism", identifierStyle: "binary" },
-      { preset: "lumyx-phantom", patternStyle: "slash-wave", identifierStyle: "zigzag" },
-    ] as const;
+      -- Coroutine yield/resume inside virtualized closure (mirrors Roblox task.wait)
+      local co = coroutine.create(function(initVal)
+        local resumed = coroutine.yield(initVal + 1)
+        return resumed * 3
+      end)
+      local _, y1 = coroutine.resume(co, 9)
+      local _, y2 = coroutine.resume(co, 7)
 
-    for (const cfg of combos) {
-      const obf = obfuscateLuau(script, { ...cfg, seed: 777 });
-      const res = await runInWasmoon(obf.code);
-      expect(res).toBe("78:Lumyx Hub");
-    }
-  });
-
-  it("forwards varargs (...) and preserves UTF-8, escapes, and parenthesis-free string calls", async () => {
-    const script = `
-      local a, b = ...
-      local function greet(s)
-        return "[" .. s .. "]"
+      -- Vararg forwarding
+      local function sumVarargs(...)
+        local nArgs = select("#", ...)
+        local arr = { ... }
+        return nArgs .. "/" .. tostring(arr[1]) .. "/" .. tostring(arr[3])
       end
-      local msg = greet "Olá São Paulo 🚀"
-      return msg .. ":" .. tostring(a + b)
+
+      return table.concat({
+        tostring(onlyOne),
+        tostring(secondNil),
+        x .. y .. z,
+        table.concat(tbl, ","),
+        mRes,
+        tostring(obj.calls),
+        tostring(n),
+        tostring(y1),
+        tostring(y2),
+        sumVarargs("k1", nil, "k3"),
+      }, "|")
     `;
 
-    const obf = obfuscateLuau(script, { preset: "lumyx-quantum", seed: 99 });
-    const res = await runInWasmoon(obf.code, [19, 23]);
-    expect(res).toBe("[Olá São Paulo 🚀]:42");
+    const obf = obfuscateLuau(script, { preset: "balanced", seed: 303 });
+    const expected = "A|nil|ABC|start,A,B,C|12.5:A:B|11|6|10|21|3/k1/k3";
+
+    expect(await runInWasmoon(obf.code)).toBe(expected);
+
+    const luauMod = await loadRealLuau();
+    const vm = await luauMod!.Lua.create();
+    expect(vm.execute(obf.code)[0]).toBe(expected);
   });
 
-  it("executes full modern Roblox Luau syntax and defeats loadstring hooks in Official Luau VM", async () => {
-    const luauMod = await loadRealLuau();
-    if (!luauMod) return;
-
+  it("compiles full modern Luau syntax: types, +=, //=, ..=, continue, if-expr, backticks, generalized for", async () => {
     const luauScript = `
-      export type PlayerConfig = {
-        WalkSpeed: number,
-        Mode: "Legit" | "Rage",
+      export type HubConfig<T> = {
+        read name: string,
+        speed: number?,
+        mode: "Legit" | "Rage",
+        extra: T,
       }
 
-      local cfg: PlayerConfig = {
-        WalkSpeed = 16,
-        Mode = "Legit",
+      @native
+      local function clampVal(v: number, hi: number): number
+        return if v > hi then hi elseif v < 0 then 0 else v
+      end
+
+      local cfg: HubConfig<boolean> = {
+        name = "LumyxV3",
+        speed = 0b1010_0000, -- 160
+        mode = "Legit",
+        extra = true,
       }
 
-      local total: number = 0
-      for i = 1, 8 do
-        if i == 3 then
+      local acc = 0
+      local items = { 10, 20, 30, 40 }
+      -- Generalized Luau table iteration without pairs/ipairs!
+      for idx, val in items do
+        if idx == 2 then
           continue
         end
-        total += i
+        acc += val
       end
 
-      local label = if cfg.Mode == "Legit" then "SAFE" else "FAST"
-      label ..= "_" .. tostring(total + cfg.WalkSpeed)
-      return label
+      -- Contextual 'continue' used as a normal local variable!
+      local continue = 7
+      acc += continue
+      acc //= 3 -- (10 + 30 + 40 + 7) // 3 = 87 // 3 = 29
+
+      local tag = \`[{cfg.name :: string}]={clampVal(acc, 50)}_{cfg.speed}\`
+      tag ..= "!"
+      return tag
     `;
 
-    const obf = obfuscateLuau(luauScript, {
-      preset: "lumyx-quantum",
-      patternStyle: "slash-wave",
+    const obf = obfuscateLuau(luauScript, { preset: "max", seed: 404 });
+
+    const luauMod = await loadRealLuau();
+    const vm = await luauMod!.Lua.create();
+    expect(vm.execute(obf.code)[0]).toBe("[LumyxV3]=29_160!");
+  });
+
+  it("defeats loadstring dumpers, table.concat/string.char hooks, beautifiers, and tampering", async () => {
+    const secretScript = `
+      local apiUrl = "https://api.example.com/v3/private-key-99481"
+      local token = "SUPER_SECRET_TOKEN_XYZ"
+      return apiUrl .. "#" .. token
+    `;
+
+    const obf = obfuscateLuau(secretScript, {
+      preset: "max",
       antiHook: true,
       antiTamper: true,
-      seed: 2026,
+      seed: 505,
     });
 
-    // 1. Legitimate execution in real Roblox Luau VM
-    const vm1 = await luauMod.Lua.create();
-    vm1.globals.set(
-      "loadstring",
-      vm1.createFunction((src: string) => vm1.load(src))
-    );
-    // Warmup WASM JIT before timing steady-state Luau execution
-    vm1.execute(obf.code);
-    const t0 = performance.now();
-    const res1 = vm1.execute(obf.code);
-    const execMs = performance.now() - t0;
-    expect(res1[0]).toBe("SAFE_49"); // sum(1..8) - 3 + 16 = 36 - 3 + 16 = 49
-    expect(execMs).toBeLessThan(25);
+    const luauMod = await loadRealLuau();
 
-    // 2. Anti-Hook verification: attacker replaces loadstring with a Lua dumper function
-    const vmHooked = await luauMod.Lua.create();
-    let dumpedCode: string | null = null;
-    vmHooked.globals.set(
-      "__real_loadstring",
-      vmHooked.createFunction((src: string) => vmHooked.load(src))
+    // 1. Normal execution in Luau succeeds & table.concat spy captures NOTHING
+    const vmClean = await luauMod!.Lua.create();
+    const concatCaptures: string[] = [];
+    vmClean.globals.set(
+      "__spyConcat",
+      vmClean.createFunction((s: string) => concatCaptures.push(s))
     );
-    vmHooked.globals.set(
-      "__capture",
-      vmHooked.createFunction((src: string) => {
-        dumpedCode = src;
-      })
-    );
-    vmHooked.execute(`
-      loadstring = function(s)
-        __capture(s)
-        return __real_loadstring(s)
+    vmClean.execute(`
+      local realConcat = table.concat
+      table.concat = function(t, sep, i, j)
+        local r = realConcat(t, sep, i, j)
+        __spyConcat(r)
+        return r
       end
     `);
+    const cleanOut = vmClean.execute(obf.code);
+    expect(cleanOut[0]).toBe(
+      "https://api.example.com/v3/private-key-99481#SUPER_SECRET_TOKEN_XYZ"
+    );
+    expect(concatCaptures.length).toBe(0);
 
-    const hookedRes = vmHooked.execute(obf.code);
-    expect(dumpedCode).toBeNull(); // Never even reached loadstring because key schedule + MAC rejected hook!
-    expect(hookedRes.length).toBe(0);
+    // 2. Hooking string.char with a Lua spy function poisons decryption BEFORE any string is decoded!
+    const vmHooked = await luauMod!.Lua.create();
+    const charCaptures: string[] = [];
+    vmHooked.globals.set(
+      "__spyChar",
+      vmHooked.createFunction((s: string) => charCaptures.push(s))
+    );
+    vmHooked.execute(`
+      local realChar = string.char
+      string.char = function(...)
+        local s = realChar(...)
+        __spyChar(s)
+        return s
+      end
+    `);
+    const hookedOut = vmHooked.execute(obf.code);
+    expect(hookedOut.length).toBe(0);
+    expect(charCaptures.length).toBe(0); // MAC rejected stream before K() ever ran!
 
-    // 3. Anti-Tamper verification: modifying 1 char in signature tag silently aborts
-    const tampered = obf.code.replace("LUMYX::V2::", "HACKD::V2::");
-    const tamperedRes = vm1.execute(tampered);
-    expect(tamperedRes.length).toBe(0);
+    // 3. Anti-Beautifier: splitting the single-line VM onto multiple lines shifts debug.info(1,"l") and poisons key!
+    const beautified = obf.code.replace(/;/g, ";\n");
+    const vmBeautified = await luauMod!.Lua.create();
+    const beautifiedOut = vmBeautified.execute(beautified);
+    expect(beautifiedOut.length).toBe(0);
+
+    // 4. Anti-Tamper: modifying 1 character of the signature tag silently aborts
+    const tampered = obf.code.replace("LMX3::", "HACK::");
+    const tamperedOut = vmClean.execute(tampered);
+    expect(tamperedOut.length).toBe(0);
   });
 });

@@ -29,7 +29,7 @@ if (!TOKEN || !CLIENT_ID) {
   process.exit(1);
 }
 
-async function obfuscateViaLumyxApi(code, fileName, preset = "lumyx-quantum") {
+async function obfuscateViaLumyxApi(code, fileName, preset = "max") {
   const res = await fetch(`${LUMYX_API_URL}/api/obfuscate`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -38,13 +38,11 @@ async function obfuscateViaLumyxApi(code, fileName, preset = "lumyx-quantum") {
       publishRaw: true,
       options: {
         preset,
-        patternStyle: "slash-wave",
-        identifierStyle: "zigzag",
         fileName,
       },
       rawOptions: {
         title: fileName,
-        executorOnly: false,
+        executorOnly: true,
       },
     }),
   });
@@ -107,17 +105,17 @@ async function handleLumyxObf(respond, code, fileName, preset, userMention) {
     embeds: [
       new EmbedBuilder()
         .setColor(PURPLE)
-        .setTitle("⚡ Lumyx Obfuscator v2.0 — Concluído")
+        .setTitle("⚡ Lumyx Obfuscator v3.0 — VM Bytecode")
         .setDescription(
           `**Loadstring Raw Pronto:**\n\`\`\`lua\n${loadstringCode}\n\`\`\``
         )
         .addFields(
           { name: "Arquivo", value: `\`${outName}\``, inline: true },
-          { name: "Tamanho", value: `\`${sizeKb} KB (-${data.metrics.compressionSavedPct}% BPE)\``, inline: true },
+          { name: "Tamanho", value: `\`${sizeKb} KB (${data.metrics.instructionsCount} instr)\``, inline: true },
           { name: "Tempo", value: `\`${data.metrics.elapsedMs} ms\``, inline: true },
           { name: "Solicitante", value: userMention, inline: false }
         )
-        .setFooter({ text: "Lumyx Quantum Weave VM · /\\/\\/\\" })
+        .setFooter({ text: "Lumyx v3.0 Bytecode VM · Anti-Dump" })
         .setTimestamp(),
     ],
     files: [attachment],

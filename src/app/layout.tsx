@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Lumyx Obfuscator — Obfuscador Luau Forte, Leve & Loadstring Raw",
+  title: "Lumyx — Obfuscador Luau VM & Loadstring",
   description:
-    "Obfuscador Luau de próxima geração com VM polimórfica, sequências /\\/\\/\\ RLL-2 de alta performance e hospedagem integrada de Loadstring Raw.",
+    "Virtualizador de bytecode Luau anti-dump, leve e instantâneo, com geração integrada de Loadstring Raw.",
 };
 
 export default function RootLayout({
@@ -14,7 +14,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="pt-BR" className="dark">
-      <body className="min-h-screen lumyx-grid-bg antialiased selection:bg-violet-500/30 selection:text-violet-200">
+      <body className="min-h-screen bg-[#090a0f] text-zinc-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
         {children}
       </body>
     </html>
