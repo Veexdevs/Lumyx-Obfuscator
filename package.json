@@ -1,0 +1,29 @@
+{
+  "name": "lumyx-obfuscator",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Lumyx Obfuscator — Obfuscador Luau de alta performance com padrão /\\/\\/\\ e gerador de Loadstring Raw",
+  "scripts": {
+    "dev": "next dev -H 0.0.0.0 -p 3000",
+    "build": "next build",
+    "start": "next start -H 0.0.0.0 -p 3000",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "lucide-react": "^0.511.0",
+    "next": "15.5.29",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "autoprefixer": "^10.4.21",
+    "postcss": "^8.5.3",
+    "tailwindcss": "3.4.19",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4",
+    "wasmoon": "^1.16.0"
+  }
+}
