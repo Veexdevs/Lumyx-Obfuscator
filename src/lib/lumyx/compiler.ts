@@ -1349,14 +1349,33 @@ class ProtoBuilder {
     });
 
     child.compileBlock(body);
-    // Ensure trailing implicit RETURN
-    const lastInstr = child.instructions[child.instructions.length - 1];
-    if (!lastInstr || lastInstr.op !== "RETURN") {
-      child.emit("RETURN", 0, 0, 0);
-    }
+    child.ensureTrailingReturn(body);
 
     this.protos.push(child.toProto());
     return this.protos.length; // 1-based child proto index
+  }
+
+  ensureTrailingReturn(topBody: Stmt[]): void {
+    const endPc = this.instructions.length + 1;
+    const hasJumpToEnd = this.instructions.some(
+      (ins) =>
+        (ins.op === "JMP" ||
+          ins.op === "JMPF" ||
+          ins.op === "JMPT" ||
+          ins.op === "FORPREP") &&
+        ins.b === endPc
+    );
+    const lastInstr = this.instructions[this.instructions.length - 1];
+    const lastStmt = topBody[topBody.length - 1];
+    if (
+      hasJumpToEnd ||
+      !lastInstr ||
+      lastInstr.op !== "RETURN" ||
+      !lastStmt ||
+      lastStmt.kind !== "return"
+    ) {
+      this.emit("RETURN", 0, 0, 0);
+    }
   }
 
   toProto(): CompiledProto {
@@ -1485,11 +1504,7 @@ export function compileLuauToBytecode(source: string): CompilationOutput {
   // Top-level Luau chunk is always a variadic function `(...)` with 0 fixed params
   const root = new ProtoBuilder(null, escapes, usedOps, 0, true);
   root.compileBlock(ast);
-
-  const lastInstr = root.instructions[root.instructions.length - 1];
-  if (!lastInstr || lastInstr.op !== "RETURN") {
-    root.emit("RETURN", 0, 0, 0);
-  }
+  root.ensureTrailingReturn(ast);
 
   const rootProto = root.toProto();
   const stats = countStats(rootProto);

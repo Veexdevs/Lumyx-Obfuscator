@@ -368,7 +368,7 @@ export default function LumyxStudio() {
               Lumyx VM
             </span>
             <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">
-              ChaCha20-AEAD
+              ChaCha20-Poly1305
             </span>
           </div>
 
@@ -472,7 +472,7 @@ export default function LumyxStudio() {
                       onChange={(e) => setAntiTamper(e.target.checked)}
                       className="accent-emerald-500 rounded"
                     />
-                    MAC 128-bit AEAD
+                    Poly1305 AEAD (RFC 8439)
                   </label>
                 </div>
               </div>
@@ -480,13 +480,13 @@ export default function LumyxStudio() {
               <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-800/70">
                 <KeyRound className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                 <span className="text-[11px] text-zinc-400">
-                  Chave ChaCha20 externa (opcional — 0 material de chave embutido):
+                  Chave externa PBKDF2-HMAC-SHA256 (opcional — 0 material de chave embutido):
                 </span>
                 <input
                   type="text"
                   value={executionKey}
                   onChange={(e) => setExecutionKey(e.target.value)}
-                  placeholder="Deixe vazio para execução direta, ou defina uma senha PBKDF..."
+                  placeholder="Deixe vazio para execução direta, ou defina uma senha PBKDF2-SHA256..."
                   className="flex-1 min-w-[220px] px-2.5 py-1 rounded border border-zinc-800 bg-[#090a0f] text-xs font-mono text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-700"
                 />
               </div>

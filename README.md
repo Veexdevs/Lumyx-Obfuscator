@@ -1,20 +1,20 @@
-# Lumyx Obfuscator — Luau ChaCha20-AEAD Bytecode Virtualizer & Loadstring
+# Lumyx Obfuscator — Luau ChaCha20-Poly1305 AEAD Bytecode Virtualizer & Loadstring
 
-Virtualizador de bytecode customizado para **Luau / Roblox / Lua 5.1–5.4 / LuaJIT**, focado em **execução instantânea**, **tamanho leve** e **proteção criptográfica autenticada contra dump e adulteração**.
+Virtualizador de bytecode customizado para **Luau / Roblox / Lua 5.1–5.4 / LuaJIT**, focado em **execução instantânea**, **portabilidade total** e **proteção criptográfica padronizada (IETF RFC 8439 + RFC 8018)**.
 
-## Arquitetura de Segurança (Zero `loadstring` / Zero `debug`)
+## Arquitetura Técnica (Zero `loadstring` / Zero `debug` / Zero Primitivas Customizadas)
 
 1. **Compilador AST Luau -> Bytecode de Registradores Validado (`parser.ts` + `compiler.ts`)**
-   - Compila o código-fonte Luau diretamente para instruções de uma máquina virtual de registradores própria (`maxRegs` exato por protótipo, registradores `_r` separados de metadados de frame `_fr = {t, v, n}`, células de upvalues mutáveis e protótipos aninhados).
+   - Compila o código-fonte Luau diretamente para o ISA completo de **45 instruções** da máquina virtual Lumyx (`maxRegs` exato por protótipo, inicialização explícita dos registradores `1..maxRegs`, metadados de frame `_fr = {t, v, n}`, células de upvalues mutáveis `_pr[5]` e árvore recursiva de subprotótipos `_pr[6]`).
    - **Zero `loadstring` / Zero `load`:** O código-fonte original nunca existe dentro do script gerado.
-2. **Criptografia Autenticada ChaCha20-256 + Encrypt-then-MAC 128-bit (`crypto.ts`)**
-   - Fluxo de bytecode selado com **ChaCha20 de 20 rodadas (RFC 8439, chave de 256 bits + nonce de 96 bits)** e autenticado antes da decriptação por **MAC de 128 bits** em tempo constante.
-   - **Derivação de Chave por Esponja ChaCha (Sem constantes literais de chave):** Opera com divisão não-linear em duas partes Base85 embaralhadas ou no modo **Chave Externa (`executionKey` PBKDF de 64 rodadas)** com **zero material de chave embutido no script**.
-3. **Verificador Estrutural de Bytecode em Load-Time + Despacho O(1) (`vm-emitter.ts`)**
-   - Valida cabeçalho mágico, tamanho exato do stream (sem bytes excedentes), limites de registradores `1..maxRegs`, índices de constantes `1..numConsts`, alvos de salto `1..numInstrs`, upvalues e subprotótipos antes de executar qualquer instrução.
-   - Tabela de despacho O(1) `_H[_op]` com remoção de opcodes mortos e **zero variáveis ou parâmetros locais não utilizados**.
-4. **Compatibilidade Multi-Versão Lua 5.1–5.4 / LuaJIT / Luau**
-   - Zero dependência da biblioteca `debug`, resolução prioritária de `table.unpack` com fallback seguro para `unpack`, e suporte nativo a `bit32` com fallback automático por LUT 16×16.
+2. **Criptografia Autenticada Padronizada IETF RFC 8439 `AEAD_CHACHA20_POLY1305` (`crypto.ts`)**
+   - Fluxo de bytecode criptografado com **ChaCha20 de 20 rodadas (chave de 256 bits, nonce de 96 bits, contador `1..N`)** e autenticado em tempo constante por **Poly1305 One-Time MAC (bloco `0`, aritmética exata `mod 2^130 - 5`)**, 100% interoperável bit a bit com OpenSSL (`chacha20-poly1305`).
+   - **Derivação de Chave Padronizada:** No modo autônomo usa compartilhamento de segredo XOR 2-de-2 de 256 bits em Base85 embaralhado; no modo **Chave Externa (`executionKey`)** usa **PBKDF2-HMAC-SHA256 padrão (IETF RFC 8018 / RFC 2104 / FIPS 180-4)** com salt aleatório de 128 bits e **zero material de chave embutido no script**.
+3. **Verificador Completo de Bytecode em Load-Time (`vm-emitter.ts`)**
+   - Impõe limites estritos pré-alocação em `_nc`, `_ni`, `_nu`, `_ns`, comprimento de strings e profundidade máxima de recursão de protótipos (`<= 64`).
+   - Valida **22 regras de integridade estrutural e semântica** antes da execução: tipos e faixas de todos os operandos (`A`, `B`, `C`), zeramento obrigatório de slots não usados, tipos de constantes (`string` obrigatória para `GETENV`/`SETENV`/`GETPROP`/`SETPROP`/`SELF`), compatibilidade `VARARG <-> isVararg`, pareamento cruzado `FORPREP <-> FORLOOP` e `TFORPREP <-> TFORLOOP`, e terminador de bloco.
+4. **Portabilidade Luau / Roblox / Lua 5.1–5.4 / LuaJIT**
+   - Resolução de ambiente protegida por `pcall(getfenv, 0)` compatível com ambientes sandboxed do Roblox (onde `_G` é uma tabela isolada `{}` e globais residem atrás do `__index` de `getfenv()`) e com metatables estritas em `_G`, sem acessos nus a `_ENV`, sem dependência de `debug`, e com suporte nativo a `bit32` + fallback puro determinístico.
 
 ## Desenvolvimento Local
 

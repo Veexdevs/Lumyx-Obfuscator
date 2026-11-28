@@ -159,8 +159,15 @@ export function parseLuau(source: string): Stmt[] {
     );
   };
 
+  const isCodeTok = (t: LuauToken): boolean =>
+    t.kind === "symbol" || t.kind === "keyword" || t.kind === "ident";
+
+  const isSym = (t: LuauToken, raw: string): boolean =>
+    t.kind === "symbol" && t.raw === raw;
+
   const matchRaw = (raw: string): boolean => {
-    if (peek().raw === raw && peek().kind !== "string" && peek().kind !== "eof") {
+    const t = peek();
+    if (isCodeTok(t) && t.raw === raw) {
       next();
       return true;
     }
@@ -169,7 +176,7 @@ export function parseLuau(source: string): Stmt[] {
 
   const expectRaw = (raw: string): LuauToken => {
     const t = peek();
-    if (t.raw === raw && t.kind !== "string" && t.kind !== "eof") {
+    if (isCodeTok(t) && t.raw === raw) {
       return next();
     }
     return fail(`esperado '${raw}'`, t);
@@ -357,8 +364,8 @@ export function parseLuau(source: string): Stmt[] {
 
     while (true) {
       const tok = peek();
-      if (tok.kind === "string" || tok.kind === "eof") break;
-      if (tok.raw === "::") {
+      if (!isCodeTok(tok)) break;
+      if (isSym(tok, "::")) {
         next();
         skipTypeAnnotation();
         continue;
@@ -387,7 +394,7 @@ export function parseLuau(source: string): Stmt[] {
       return { kind: "unop", op, arg };
     }
     let expr = parseSuffixedExpr();
-    while (peek().raw === "::") {
+    while (isSym(peek(), "::")) {
       next();
       skipTypeAnnotation();
     }
@@ -396,10 +403,10 @@ export function parseLuau(source: string): Stmt[] {
 
   const parseCallArgs = (): Expr[] => {
     const t = peek();
-    if (t.raw === "(") {
+    if (isSym(t, "(")) {
       next();
       const args: Expr[] = [];
-      if (peek().raw !== ")") {
+      if (!isSym(peek(), ")")) {
         args.push(parseExpr());
         while (matchRaw(",")) {
           args.push(parseExpr());
@@ -408,31 +415,40 @@ export function parseLuau(source: string): Stmt[] {
       expectRaw(")");
       return args;
     }
-    if (t.kind === "string") {
+    if (t.kind === "string" || t.kind === "interp_simple") {
       next();
       return [{ kind: "string", bytes: t.bytes! }];
     }
-    if (t.raw === "{") {
+    if (t.kind === "interp_begin") {
+      return [parseInterpExpr()];
+    }
+    if (isSym(t, "{")) {
       return [parseTableExpr()];
     }
     return fail("esperado argumentos de função", t);
   };
 
   const canStartCallArgs = (t: LuauToken): boolean => {
-    return t.raw === "(" || t.kind === "string" || t.raw === "{";
+    return (
+      isSym(t, "(") ||
+      isSym(t, "{") ||
+      t.kind === "string" ||
+      t.kind === "interp_simple" ||
+      t.kind === "interp_begin"
+    );
   };
 
   const parseTableExpr = (): Expr => {
     expectRaw("{");
     const fields: TableField[] = [];
-    while (peek().raw !== "}" && peek().kind !== "eof") {
+    while (!isSym(peek(), "}") && peek().kind !== "eof") {
       if (matchRaw("[")) {
         const key = parseExpr();
         expectRaw("]");
         expectRaw("=");
         const value = parseExpr();
         fields.push({ kind: "general", key, value });
-      } else if (peek().kind === "ident" && peek(1).raw === "=") {
+      } else if (peek().kind === "ident" && isSym(peek(1), "=")) {
         const key = expectIdent();
         expectRaw("=");
         const value = parseExpr();
@@ -534,16 +550,16 @@ export function parseLuau(source: string): Stmt[] {
       return parseInterpExpr();
     }
 
-    if (t.raw === "...") {
+    if (isSym(t, "...")) {
       next();
       return { kind: "vararg" };
     }
 
-    if (t.raw === "{") {
+    if (isSym(t, "{")) {
       return parseTableExpr();
     }
 
-    if (t.raw === "(") {
+    if (isSym(t, "(")) {
       next();
       const inner = parseExpr();
       expectRaw(")");
@@ -565,7 +581,7 @@ export function parseLuau(source: string): Stmt[] {
     // though Luau allows postfix on parenthesized, var, table/call results, etc.
     while (true) {
       const t = peek();
-      if (t.raw === ".") {
+      if (isSym(t, ".")) {
         next();
         // Allow identifier (or keyword property name in edge-case generated Luau if ident)
         const propTok = peek();
@@ -577,7 +593,7 @@ export function parseLuau(source: string): Stmt[] {
         fail("esperado nome da propriedade após '.'", propTok);
       }
 
-      if (t.raw === "[") {
+      if (isSym(t, "[")) {
         // Distinguish index `[expr]` from long string `[[...]]` (already tokenized as kind === 'string')
         next();
         const idx = parseExpr();
@@ -586,7 +602,7 @@ export function parseLuau(source: string): Stmt[] {
         continue;
       }
 
-      if (t.raw === ":") {
+      if (isSym(t, ":")) {
         next();
         const mTok = peek();
         if (mTok.kind !== "ident" && mTok.kind !== "keyword") {

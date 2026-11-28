@@ -8,11 +8,17 @@ export { tokenizeLuau } from "./lexer";
 export { parseLuau } from "./parser";
 export { compileLuauToBytecode } from "./compiler";
 export {
+  LUMYX_AEAD_AAD,
+  buildPoly1305AeadData,
   chacha20BlockWords,
-  chachaPermute,
-  computeChaChaMac128,
-  deriveChaChaKey256,
-  sealBytecodeChaCha20,
+  chacha20Poly1305Seal,
+  chacha20Xor,
+  chachaPermute20,
+  hmacSha256,
+  pbkdf2HmacSha256,
+  poly1305Mac,
+  sealBytecodeChaCha20Poly1305,
+  sha256,
 } from "./crypto";
 
 const utf8Encoder = new TextEncoder();
@@ -51,7 +57,7 @@ export function obfuscateLuau(
   // 1. Parse Luau AST + Escape Analysis + Compile to Validated Register Bytecode (Zero loadstring!)
   const compiled = compileLuauToBytecode(source);
 
-  // 2. Seal Bytecode with 256-bit ChaCha20 + 128-bit MAC & Emit Verified O(1)-Dispatch VM
+  // 2. Seal Bytecode with IETF RFC 8439 ChaCha20-Poly1305 AEAD & Emit Complete 45-Opcode Verified VM
   const emitted = emitPolymorphicVm({
     rootProto: compiled.rootProto,
     usedOps: compiled.usedOps,
