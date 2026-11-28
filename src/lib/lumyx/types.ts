@@ -10,13 +10,19 @@ export interface LumyxOptions {
   preset?: LumyxProfile;
   fileName?: string;
   watermark?: string;
-  /** Encrypt all string & number constants with ephemeral rolling keys (default: true) */
+  /**
+   * Optional cryptographic passphrase required at runtime: `chunk("minha-chave")`.
+   * When set, the decryption key is derived via PBKDF-ChaCha20 at runtime and is
+   * NEVER stored anywhere in the generated script.
+   */
+  executionKey?: string;
+  /** Encrypt all string constants with per-constant ChaCha-derived stream keys (default: true) */
   encryptStrings?: boolean;
-  /** Verify C-closure integrity on core runtime functions & poison key if hooked (default: true) */
+  /** Guard runtime environment & standard library integrity safely via pcall (default: true) */
   antiHook?: boolean;
-  /** Bind decryption keys to header tag, bytecode MAC, and single-line anti-beautifier check (default: true) */
+  /** Authenticate ciphertext + header with 128-bit Encrypt-then-MAC before decryption (default: true) */
   antiTamper?: boolean;
-  /** Inject polymorphic decoy VM opcodes & mutated operand permutations (default: true in max/balanced) */
+  /** Randomize opcode table & operand order per build (default: true) */
   polymorphicDecoys?: boolean;
   /** Deterministic PRNG seed for reproducible builds/testing */
   seed?: number;
@@ -36,5 +42,6 @@ export interface LumyxMetrics {
 export interface LumyxResult {
   code: string;
   preset: "light" | "balanced" | "max";
+  hasExecutionKey: boolean;
   metrics: LumyxMetrics;
 }

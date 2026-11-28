@@ -67,6 +67,7 @@ export interface UpvalDesc {
 export interface CompiledProto {
   numParams: number;
   isVararg: boolean;
+  maxRegs: number;
   constants: ConstantVal[];
   instructions: VmInstruction[];
   upvals: UpvalDesc[];
@@ -1291,7 +1292,7 @@ class ProtoBuilder {
       case "return": {
         const n = stmt.values.length;
         if (n === 0) {
-          this.emit("RETURN", 1, 0, 0);
+          this.emit("RETURN", 0, 0, 0);
           break;
         }
         const retBase = this.allocTemp();
@@ -1351,7 +1352,7 @@ class ProtoBuilder {
     // Ensure trailing implicit RETURN
     const lastInstr = child.instructions[child.instructions.length - 1];
     if (!lastInstr || lastInstr.op !== "RETURN") {
-      child.emit("RETURN", 1, 0, 0);
+      child.emit("RETURN", 0, 0, 0);
     }
 
     this.protos.push(child.toProto());
@@ -1359,9 +1360,90 @@ class ProtoBuilder {
   }
 
   toProto(): CompiledProto {
+    let maxRegs = Math.max(1, this.numParams, this.localTop);
+    for (const ins of this.instructions) {
+      const { op, a, b, c } = ins;
+      let hi = 0;
+      switch (op) {
+        case "JMP":
+          hi = 0;
+          break;
+        case "RETURN":
+          hi = b === 0 ? 0 : b < 0 ? a : a + b - 1;
+          break;
+        case "LOADBOOL":
+        case "LOADK":
+        case "GETENV":
+        case "SETENV":
+        case "GETUPVAL":
+        case "SETUPVAL":
+        case "NEWTABLE":
+        case "JMPF":
+        case "JMPT":
+        case "CLOSURE":
+          hi = a;
+          break;
+        case "MOVE":
+        case "LOADNIL":
+        case "NEWCELL":
+        case "GETCELL":
+        case "SETCELL":
+        case "UNM":
+        case "NOT":
+        case "LEN":
+        case "TOSTR":
+        case "GETPROP":
+          hi = Math.max(a, b);
+          break;
+        case "SETPROP":
+          hi = Math.max(a, c);
+          break;
+        case "GETTAB":
+        case "SETTAB":
+        case "ADD":
+        case "SUB":
+        case "MUL":
+        case "DIV":
+        case "IDIV":
+        case "MOD":
+        case "POW":
+        case "CONCAT":
+        case "EQ":
+        case "NE":
+        case "LT":
+        case "LE":
+          hi = Math.max(a, b, c);
+          break;
+        case "SELF":
+          hi = Math.max(a + 1, b);
+          break;
+        case "SETLIST":
+          hi = c > 0 ? a + c : a + 1;
+          break;
+        case "FORPREP":
+        case "FORLOOP":
+          hi = a + 3;
+          break;
+        case "TFORPREP":
+          hi = a + 2;
+          break;
+        case "TFORLOOP":
+          hi = a + 2 + c;
+          break;
+        case "CALL":
+          hi = Math.max(a, b > 0 ? a + b : a + 1, c > 1 ? a + c - 1 : a);
+          break;
+        case "VARARG":
+          hi = b > 1 ? a + b - 1 : a;
+          break;
+      }
+      if (hi > maxRegs) maxRegs = hi;
+    }
+
     return {
       numParams: this.numParams,
       isVararg: this.isVararg,
+      maxRegs,
       constants: this.constants,
       instructions: this.instructions,
       upvals: this.upvals,
@@ -1406,7 +1488,7 @@ export function compileLuauToBytecode(source: string): CompilationOutput {
 
   const lastInstr = root.instructions[root.instructions.length - 1];
   if (!lastInstr || lastInstr.op !== "RETURN") {
-    root.emit("RETURN", 1, 0, 0);
+    root.emit("RETURN", 0, 0, 0);
   }
 
   const rootProto = root.toProto();

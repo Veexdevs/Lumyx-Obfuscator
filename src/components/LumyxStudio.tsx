@@ -6,6 +6,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  KeyRound,
   Link2,
   Shield,
   Trash2,
@@ -32,7 +33,7 @@ interface SavedRawItem {
 
 const STORAGE_KEY = "lumyx_raw_links_v3";
 
-const DEFAULT_SCRIPT = `print("Lumyx v3.0 VM executando instantâneo!")`;
+const DEFAULT_SCRIPT = `print("Lumyx VM ChaCha20-AEAD executando instantâneo!")`;
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -49,6 +50,7 @@ export default function LumyxStudio() {
   const [antiHook, setAntiHook] = useState<boolean>(true);
   const [antiTamper, setAntiTamper] = useState<boolean>(true);
   const [encryptStrings, setEncryptStrings] = useState<boolean>(true);
+  const [executionKey, setExecutionKey] = useState<string>("");
 
   const [outputCode, setOutputCode] = useState<string>("");
   const [metrics, setMetrics] = useState<LumyxMetrics | null>(null);
@@ -129,6 +131,7 @@ export default function LumyxStudio() {
         antiHook,
         antiTamper,
         encryptStrings,
+        executionKey: executionKey.trim() || undefined,
       });
       setOutputCode(res.code);
       setMetrics(res.metrics);
@@ -160,6 +163,7 @@ export default function LumyxStudio() {
             antiHook,
             antiTamper,
             encryptStrings,
+            executionKey: executionKey.trim() || undefined,
           },
           rawOptions: {
             title: fileName,
@@ -232,6 +236,7 @@ export default function LumyxStudio() {
               antiHook,
               antiTamper,
               encryptStrings,
+              executionKey: executionKey.trim() || undefined,
             },
             rawOptions: {
               title: fileName,
@@ -250,6 +255,7 @@ export default function LumyxStudio() {
             antiHook,
             antiTamper,
             encryptStrings,
+            executionKey: executionKey.trim() || undefined,
           }).code;
         }
         res = await fetch("/api/raw", {
@@ -261,9 +267,10 @@ export default function LumyxStudio() {
             slug: customSlug.trim() || undefined,
             expiresIn,
             scriptKey: scriptKey.trim() || undefined,
+            executionKey: executionKey.trim() || undefined,
             executorOnly,
             preset: mode,
-            patternStyle: "vm-base85",
+            patternStyle: "vm-chacha20",
           }),
         });
       }
@@ -361,7 +368,7 @@ export default function LumyxStudio() {
               Lumyx VM
             </span>
             <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">
-              v3.0 Anti-Dump
+              ChaCha20-AEAD
             </span>
           </div>
 
@@ -413,59 +420,75 @@ export default function LumyxStudio() {
         {activeTab === "obfuscate" ? (
           <>
             {/* Compact Security Toolbar */}
-            <div className="rounded-lg border border-zinc-800 bg-[#0d0f17] p-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs text-zinc-400 mr-1">Proteção:</span>
-                {(
-                  [
-                    { id: "light", label: "Leve" },
-                    { id: "balanced", label: "Padrão" },
-                    { id: "max", label: "Máximo (Anti-Dump)" },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setMode(item.id)}
-                    className={`px-2.5 py-1 rounded text-xs font-medium border transition ${
-                      mode === item.id
-                        ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                        : "bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200"
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
+            <div className="rounded-lg border border-zinc-800 bg-[#0d0f17] p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-zinc-400 mr-1">Proteção:</span>
+                  {(
+                    [
+                      { id: "light", label: "Leve" },
+                      { id: "balanced", label: "Padrão" },
+                      { id: "max", label: "Máximo (Anti-Dump)" },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setMode(item.id)}
+                      className={`px-2.5 py-1 rounded text-xs font-medium border transition ${
+                        mode === item.id
+                          ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                          : "bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-zinc-200"
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-300">
+                  <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={encryptStrings}
+                      onChange={(e) => setEncryptStrings(e.target.checked)}
+                      className="accent-emerald-500 rounded"
+                    />
+                    Criptografar Constantes
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={antiHook}
+                      onChange={(e) => setAntiHook(e.target.checked)}
+                      className="accent-emerald-500 rounded"
+                    />
+                    Auto-Teste Integridade
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={antiTamper}
+                      onChange={(e) => setAntiTamper(e.target.checked)}
+                      className="accent-emerald-500 rounded"
+                    />
+                    MAC 128-bit AEAD
+                  </label>
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-300">
-                <label className="flex items-center gap-1.5 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={encryptStrings}
-                    onChange={(e) => setEncryptStrings(e.target.checked)}
-                    className="accent-emerald-500 rounded"
-                  />
-                  Criptografar Constantes
-                </label>
-                <label className="flex items-center gap-1.5 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={antiHook}
-                    onChange={(e) => setAntiHook(e.target.checked)}
-                    className="accent-emerald-500 rounded"
-                  />
-                  Anti-Hook [C]
-                </label>
-                <label className="flex items-center gap-1.5 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={antiTamper}
-                    onChange={(e) => setAntiTamper(e.target.checked)}
-                    className="accent-emerald-500 rounded"
-                  />
-                  Anti-Tamper / Anti-Beautify
-                </label>
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-800/70">
+                <KeyRound className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                <span className="text-[11px] text-zinc-400">
+                  Chave ChaCha20 externa (opcional — 0 material de chave embutido):
+                </span>
+                <input
+                  type="text"
+                  value={executionKey}
+                  onChange={(e) => setExecutionKey(e.target.value)}
+                  placeholder="Deixe vazio para execução direta, ou defina uma senha PBKDF..."
+                  className="flex-1 min-w-[220px] px-2.5 py-1 rounded border border-zinc-800 bg-[#090a0f] text-xs font-mono text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-700"
+                />
               </div>
             </div>
 
@@ -599,7 +622,7 @@ export default function LumyxStudio() {
                   <span>·</span>
                   <span>Opcodes: {metrics.opcodesCount}</span>
                   <span>·</span>
-                  <span className="text-emerald-400">0 loadstring</span>
+                  <span className="text-emerald-400">ChaCha20-256 + MAC-128</span>
                 </div>
               )}
             </div>

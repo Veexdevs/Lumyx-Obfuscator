@@ -24,14 +24,18 @@ export async function POST(req: NextRequest) {
 
     const scriptKey =
       typeof body?.scriptKey === "string" ? body.scriptKey.trim() : "";
+    const executionKey =
+      typeof body?.executionKey === "string" ? body.executionKey.trim() : "";
 
     const created = await createRawScript({
       slug: typeof body?.slug === "string" ? body.slug : undefined,
       title: typeof body?.title === "string" ? body.title : "script.lua",
       obfuscatedCode,
-      preset: typeof body?.preset === "string" ? body.preset : "lumyx-quantum",
+      preset: typeof body?.preset === "string" ? body.preset : "max",
       patternStyle:
-        typeof body?.patternStyle === "string" ? body.patternStyle : "slash-wave",
+        typeof body?.patternStyle === "string"
+          ? body.patternStyle
+          : "vm-chacha20",
       executorOnly: Boolean(body?.executorOnly),
       scriptKey,
       expiresIn: body?.expiresIn,
@@ -40,7 +44,7 @@ export async function POST(req: NextRequest) {
     });
 
     const origin = getPublicOrigin(req);
-    const urls = buildRawUrls(origin, created.slug, scriptKey);
+    const urls = buildRawUrls(origin, created.slug, scriptKey, executionKey);
 
     return NextResponse.json({
       ...created,

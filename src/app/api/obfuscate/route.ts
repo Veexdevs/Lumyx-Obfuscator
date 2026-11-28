@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
             : options.fileName || "script.lua",
         obfuscatedCode: result.code,
         preset: result.preset,
-        patternStyle: "vm-base85",
+        patternStyle: "vm-chacha20",
         executorOnly: Boolean(rawOpts.executorOnly),
         scriptKey,
         expiresIn: rawOpts.expiresIn,
@@ -46,7 +46,12 @@ export async function POST(req: NextRequest) {
       });
 
       const origin = getPublicOrigin(req);
-      const urls = buildRawUrls(origin, created.slug, scriptKey);
+      const urls = buildRawUrls(
+        origin,
+        created.slug,
+        scriptKey,
+        options.executionKey
+      );
       rawInfo = {
         ...created,
         ...urls,
@@ -56,6 +61,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       code: result.code,
       preset: result.preset,
+      hasExecutionKey: result.hasExecutionKey,
       metrics: result.metrics,
       raw: rawInfo,
     });

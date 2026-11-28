@@ -15,11 +15,22 @@ export function getPublicOrigin(req: NextRequest): string {
   return `${proto}://${host}`;
 }
 
-export function buildRawUrls(origin: string, slug: string, scriptKey?: string) {
+function escapeLuaString(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r/g, "\\r").replace(/\n/g, "\\n");
+}
+
+export function buildRawUrls(
+  origin: string,
+  slug: string,
+  scriptKey?: string,
+  executionKey?: string
+) {
   const cleanOrigin = origin.replace(/\/+$/, "");
   const query = scriptKey?.trim() ? `?key=${encodeURIComponent(scriptKey.trim())}` : "";
   const rawUrl = `${cleanOrigin}/raw/${encodeURIComponent(slug)}${query}`;
-  const loadstring = `loadstring(game:HttpGet("${rawUrl}"))()`;
-  const safeLoadstring = `pcall(function() loadstring(game:HttpGet("${rawUrl}", true))() end)`;
+  const cleanExecKey = executionKey?.trim();
+  const invokeSuffix = cleanExecKey ? `("${escapeLuaString(cleanExecKey)}")` : "()";
+  const loadstring = `loadstring(game:HttpGet("${rawUrl}"))${invokeSuffix}`;
+  const safeLoadstring = `pcall(function() loadstring(game:HttpGet("${rawUrl}", true))${invokeSuffix} end)`;
   return { rawUrl, loadstring, safeLoadstring };
 }

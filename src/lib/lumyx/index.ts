@@ -7,6 +7,13 @@ export * from "./types";
 export { tokenizeLuau } from "./lexer";
 export { parseLuau } from "./parser";
 export { compileLuauToBytecode } from "./compiler";
+export {
+  chacha20BlockWords,
+  chachaPermute,
+  computeChaChaMac128,
+  deriveChaChaKey256,
+  sealBytecodeChaCha20,
+} from "./crypto";
 
 const utf8Encoder = new TextEncoder();
 
@@ -36,14 +43,15 @@ export function obfuscateLuau(
   const antiTamper = options.antiTamper ?? true;
   const antiHook = options.antiHook ?? (mode !== "light");
   const polymorphicDecoys = options.polymorphicDecoys ?? (mode !== "light");
+  const executionKey = options.executionKey?.trim() || undefined;
 
   const rng = new SeededRng(options.seed);
   const originalBytes = utf8Encoder.encode(source).length;
 
-  // 1. Parse Luau AST + Escape Analysis + Compile to Custom Register Bytecode (Zero loadstring!)
+  // 1. Parse Luau AST + Escape Analysis + Compile to Validated Register Bytecode (Zero loadstring!)
   const compiled = compileLuauToBytecode(source);
 
-  // 2. Serialize Encrypted Bytecode + Emit Dead-Opcode-Stripped Polymorphic VM
+  // 2. Seal Bytecode with 256-bit ChaCha20 + 128-bit MAC & Emit Verified O(1)-Dispatch VM
   const emitted = emitPolymorphicVm({
     rootProto: compiled.rootProto,
     usedOps: compiled.usedOps,
@@ -53,6 +61,7 @@ export function obfuscateLuau(
     antiHook,
     antiTamper,
     polymorphicDecoys,
+    executionKey,
     rng,
   });
 
@@ -62,6 +71,7 @@ export function obfuscateLuau(
   return {
     code: emitted.code,
     preset: mode,
+    hasExecutionKey: Boolean(executionKey),
     metrics: {
       originalBytes,
       bytecodeBytes: emitted.bytecodeBytes,
